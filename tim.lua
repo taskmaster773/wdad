@@ -1,30 +1,56 @@
--- Get the current file path
-local file_path = arg[0]
-
--- If arg[0] doesn't work (e.g., in some interpreters), try debug.getinfo
-if not file_path or file_path == "" then
-    local info = debug.getinfo(1, "S")
-    file_path = info.source
-    -- Remove '@' prefix if present (from debug.getinfo)
-    if file_path:sub(1,1) == "@" then
-        file_path = file_path:sub(2)
+local function get_source_code()
+    -- Method 1: Try arg[0] (works for standalone scripts)
+    local file_path = arg and arg[0]
+    
+    -- Method 2: Try debug.getinfo
+    if not file_path or file_path == "" then
+        local info = debug.getinfo(1, "S")
+        if info and info.source then
+            file_path = info.source:gsub("^@", "")
+        end
     end
+    
+    -- Method 3: Try to read from the file system
+    if file_path and file_path ~= "" then
+        local file = io.open(file_path, "r")
+        if file then
+            local content = file:read("*all")
+            file:close()
+            return content
+        end
+    end
+    
+    -- Method 4: Try to capture from debug info line by line
+    local lines = {}
+    local i = 1
+    while true do
+        local info = debug.getinfo(i, "S")
+        if not info then break end
+        if info.source and info.source:find("@", 1, true) then
+            -- Try to get current line
+            local line = debug.getinfo(i, "l")
+            if line and line.currentline then
+                table.insert(lines, "Line " .. line.currentline .. ": " .. 
+                    (debug.getinfo(i, "n").name or "unknown"))
+            end
+        end
+        i = i + 1
+    end
+    
+    if #lines > 0 then
+        return table.concat(lines, "\n")
+    end
+    
+    return nil
 end
 
--- Try to open and read the file
-local file = io.open(file_path, "r")
-if file then
-    local content = file:read("*all")
-    file:close()
-    print(content)
+-- Main execution
+local source = get_source_code()
+if source then
+    print("=== PROGRAM SOURCE CODE ===")
+    print(source)
+    print("=== END OF PROGRAM ===")
 else
-    -- Fallback: try to read from stdin if file can't be opened
-    print("Could not open file: " .. file_path)
-    print("Trying to read from stdin instead...")
-    local input = io.read("*all")
-    if input and #input > 0 then
-        print(input)
-    else
-        print("No input available.")
-    end
+    print("Could not retrieve source code.")
+    print("Please make sure the script is saved to a file.")
 end
